@@ -132,7 +132,7 @@ st.sidebar.caption("Simulate user profiles, preferences and product interactions
 
 # -------------------- DASHBOARD --------------------
 if page == "Dashboard":
-    st.title("🧪 Synthetic User Generation & Product Testing")
+    st.title("🧪 Synthetic User Generation")
     st.write("Generate synthetic personas and simulate interviews, feature feedback, journeys and personalized recommendations.")
     a, b, c = st.columns(3)
     a.metric("Experiments in this session", len(st.session_state.runs))
