@@ -4,3 +4,17 @@ __pycache__/
 *.pyc
 .streamlit/secrets.toml
 .env
+
+# Local database and saved user data
+Synthetic_users.db
+modules/user_memory.json
+experiment.json
+
+# Generated files and local backups
+analytics_report.pdf
+app_backup.py
+modules_for_app.zip
+real_user_validation.py
+
+# Local environment and caches
+venv/

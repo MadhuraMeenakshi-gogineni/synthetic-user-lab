@@ -1,22 +1,213 @@
-import streamlit as st
-import random
-import pandas as pd
-import plotly.express as px
 import json
+import random
+import csv
+import io
+from collections import Counter, defaultdict
 from datetime import datetime
 
-st.set_page_config(page_title="Synthetic User Lab", page_icon="🧪", layout="wide")
+import plotly.graph_objects as go
+import streamlit as st
 
-# -------------------- CORE LOGIC (adapted from notebook) --------------------
-OCCUPATIONS = ["Student", "Software Engineer", "Business Owner", "Teacher", "Home Maker"]
-INTERESTS = ["Technology", "Shopping", "Education", "Finance", "Healthcare"]
-BEHAVIOURS = ["Price Conscious", "Quality Focused", "Technology Focused", "Convenience Focused"]
+from modules.behavior_mapping import generate_behaviour
+from modules.psychology_profile import generate_psychology_profile
+from modules.user_memory import UserMemory
+from modules.real_user_validation import render_real_user_validation
+
+
+def records_to_csv(records):
+    if not records:
+        return ""
+    fieldnames = list(dict.fromkeys(key for row in records for key in row.keys()))
+    output = io.StringIO(newline="")
+    writer = csv.DictWriter(output, fieldnames=fieldnames, extrasaction="ignore")
+    writer.writeheader()
+    writer.writerows(records)
+    return output.getvalue()
+
+
+def average_ratings(rows):
+    totals = defaultdict(float)
+    counts = Counter()
+    for row in rows:
+        feature = row.get("feature")
+        try:
+            rating = float(row.get("rating"))
+        except (TypeError, ValueError):
+            continue
+        totals[feature] += rating
+        counts[feature] += 1
+    return [
+        {"feature": feature, "rating": totals[feature] / counts[feature]}
+        for feature in sorted(totals, key=lambda item: totals[item] / counts[item], reverse=True)
+    ]
+
+
+def count_field(records, field):
+    return dict(Counter(row.get(field, "Unknown") for row in records))
+
+
+def plot_bar(rows, x_key, y_key, title, y_range=None):
+    figure = go.Figure(data=[go.Bar(
+        x=[row.get(x_key) for row in rows],
+        y=[row.get(y_key) for row in rows],
+    )])
+    figure.update_layout(title=title, xaxis_title=x_key.replace("_", " ").title(),
+                         yaxis_title=y_key.replace("_", " ").title())
+    if y_range:
+        figure.update_yaxes(range=y_range)
+    return figure
+
+
+# ---------------------------------------------------------------------
+# PAGE CONFIGURATION AND STYLES
+# ---------------------------------------------------------------------
+
+st.set_page_config(
+    page_title="Synthetic User Lab",
+    page_icon="🧪",
+    layout="wide",
+)
+
+st.markdown(
+    """
+    <style>
+    .stApp {
+        background: linear-gradient(
+            135deg,
+            #f5f9ff 0%,
+            #eef4ff 45%,
+            #f8faff 100%
+        );
+    }
+
+    [data-testid="stSidebar"] {
+        background: linear-gradient(
+            180deg,
+            #102a56 0%,
+            #174a85 100%
+        );
+    }
+
+    [data-testid="stSidebar"] * {
+        color: #ffffff;
+    }
+
+    h1, h2, h3 {
+        color: #153e75;
+    }
+
+    div[data-testid="stVerticalBlockBorderWrapper"] {
+        background-color: #eaf3ff;
+        border: 1px solid #7ab0f5;
+        border-radius: 12px;
+    }
+
+    /* Blue styling for persona cards only */
+    div[class*="st-key-persona-card-"] {
+        background-color: #dbeafe;
+        border: 1px solid #60a5fa;
+        border-radius: 12px;
+        padding: 12px;
+        margin-bottom: 10px;
+    }
+
+    div.stButton > button {
+        background: linear-gradient(90deg, #2563eb, #0ea5e9);
+        color: white;
+        border: none;
+        border-radius: 10px;
+        padding: 0.55rem 1rem;
+        font-weight: 600;
+        transition: 0.2s ease;
+    }
+
+    div.stButton > button:hover {
+        background: linear-gradient(90deg, #1d4ed8, #0284c7);
+        color: white;
+        border: none;
+        transform: translateY(-2px);
+    }
+
+    [data-testid="stMetric"] {
+        background: white;
+        border: 1px solid #dbeafe;
+        border-radius: 14px;
+        padding: 16px;
+        box-shadow: 0 4px 14px rgba(30, 64, 175, 0.08);
+    }
+
+    [data-testid="stForm"] {
+        background: rgba(255, 255, 255, 0.85);
+        border: 1px solid #dbeafe;
+        border-radius: 14px;
+        padding: 18px;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+# ---------------------------------------------------------------------
+# CORE DATA AND PERSONA GENERATION
+# ---------------------------------------------------------------------
+
+OCCUPATIONS = [
+    "Student",
+    "Software Engineer",
+    "Business Owner",
+    "Teacher",
+    "Home Maker",
+]
+
+INTERESTS = [
+    "Technology",
+    "Shopping",
+    "Education",
+    "Finance",
+    "Healthcare",
+]
+
+BEHAVIOURS = [
+    "Price Conscious",
+    "Quality Focused",
+    "Technology Focused",
+    "Convenience Focused",
+]
+
 LEVELS = ["Low", "Medium", "High"]
-FEATURES = ["Free Delivery", "Cash On Delivery", "AI Recommendation", "Discount Offers", "Easy Checkout", "Advanced Features"]
+
+FEATURES = [
+    "Free Delivery",
+    "Cash On Delivery",
+    "AI Recommendation",
+    "Discount Offers",
+    "Easy Checkout",
+    "Advanced Features",
+]
+
+FIRST_NAMES = [
+    "Aarav", "Ananya", "Ishaan", "Diya", "Rohan",
+    "Meera", "Arjun", "Kavya", "Aditya", "Saanvi",
+    "Vihaan", "Aadhya", "Kabir", "Nisha", "Reyansh",
+    "Tara", "Kiran", "Maya", "Dev", "Ira",
+]
+
+LAST_NAMES = [
+    "Sharma", "Reddy", "Patel", "Rao", "Mehta",
+    "Nair", "Gupta", "Iyer", "Verma", "Das",
+    "Kapoor", "Joshi", "Khan", "Mishra", "Sen",
+    "Pillai", "Bose", "Naidu", "Malhotra", "Jain",
+]
+
 
 def generate_persona():
+    """Generate one synthetic persona."""
+    first_name = random.choice(FIRST_NAMES)
+    last_name = random.choice(LAST_NAMES)
+
     return {
-        "name": f"User_{random.randint(1000, 9999)}",
+        "name": f"{first_name} {last_name}",
         "age": random.randint(18, 64),
         "gender": random.choice(["Male", "Female", "Other"]),
         "occupation": random.choice(OCCUPATIONS),
@@ -29,11 +220,26 @@ def generate_persona():
         "technology_adoption": random.choice(LEVELS),
     }
 
+
 def generate_multiple_personas(count):
-    return [generate_persona() for _ in range(count)]
+    """Generate multiple synthetic personas with unique names."""
+    personas = []
+    used_names = set()
+
+    while len(personas) < count:
+        persona = generate_persona()
+
+        if persona["name"] in used_names:
+            continue
+
+        used_names.add(persona["name"])
+        personas.append(persona)
+
+    return personas
+
 
 def generate_behaviour(persona):
-    # Occupation-based behavioural tendency from the notebook, with a consistent label.
+    """Map a persona's occupation to a likely behaviour."""
     occupation_behaviour = {
         "Student": "Price Conscious",
         "Software Engineer": "Technology Focused",
@@ -42,10 +248,17 @@ def generate_behaviour(persona):
         "Home Maker": "Convenience Focused",
         "Engineer": "Technology Focused",
     }
-    persona["behaviour"] = occupation_behaviour.get(persona["occupation"], persona.get("behaviour", "Convenience Focused"))
+
+    persona["behaviour"] = occupation_behaviour.get(
+        persona["occupation"],
+        persona.get("behaviour", "Convenience Focused"),
+    )
+
     return persona
 
+
 def generate_psychology():
+    """Generate a simple synthetic psychology profile."""
     return {
         "risk_taking": random.choice(LEVELS),
         "price_sensitivity": random.choice(LEVELS),
@@ -53,205 +266,827 @@ def generate_psychology():
         "technology_adoption": random.choice(LEVELS),
     }
 
+
 def simulate_interview(persona, question):
+    """Generate a rule-based interview response."""
     answers = {
-        "Price Conscious": "I prefer affordable pricing, transparent costs, and attractive discounts.",
-        "Quality Focused": "I prefer reliable, high-quality products and services.",
-        "Convenience Focused": "I prefer a simple process with fewer steps and convenient options.",
-        "Technology Focused": "I prefer advanced features and a smooth digital experience.",
+        "Price Conscious": (
+            "I prefer affordable pricing, transparent costs, "
+            "and attractive discounts."
+        ),
+        "Quality Focused": (
+            "I prefer reliable, high-quality products and services."
+        ),
+        "Convenience Focused": (
+            "I prefer a simple process with fewer steps and convenient options."
+        ),
+        "Technology Focused": (
+            "I prefer advanced features and a smooth digital experience."
+        ),
     }
-    return {"user": persona["name"], "question": question, "answer": answers.get(persona["behaviour"], answers["Convenience Focused"])}
+
+    return {
+        "user": persona["name"],
+        "question": question,
+        "answer": answers.get(
+            persona["behaviour"],
+            answers["Convenience Focused"],
+        ),
+    }
+
 
 def simulate_product_testing(persona, features):
+    """Generate synthetic ratings for selected product features."""
     results = []
+
     for feature in features:
-        f = feature.lower()
+        feature_text = feature.lower()
         behaviour = persona.get("behaviour", "")
+
         if behaviour == "Price Conscious":
-            rating = 5 if any(k in f for k in ("discount", "free", "price", "affordable")) else random.randint(3, 4)
+            keywords = ("discount", "free", "price", "affordable")
         elif behaviour == "Quality Focused":
-            rating = 5 if any(k in f for k in ("quality", "reliable", "secure")) else random.randint(3, 4)
+            keywords = ("quality", "reliable", "secure")
         elif behaviour == "Convenience Focused":
-            rating = 5 if any(k in f for k in ("convenience", "easy", "delivery", "checkout")) else random.randint(3, 4)
+            keywords = ("convenience", "easy", "delivery", "checkout")
         else:
-            rating = 5 if any(k in f for k in ("advanced", "ai", "feature", "smooth")) else random.randint(3, 4)
-        results.append({"user": persona["name"], "feature": feature, "rating": rating})
+            keywords = ("advanced", "ai", "feature", "smooth")
+
+        if any(keyword in feature_text for keyword in keywords):
+            rating = 5
+        else:
+            rating = random.randint(3, 4)
+
+        results.append(
+            {
+                "user": persona["name"],
+                "feature": feature,
+                "rating": rating,
+            }
+        )
+
     return results
 
+
 def simulate_journey(persona):
-    journey = ["Open Application", "Search Product", "Compare Prices", "Add to Cart", "Checkout", "Payment"]
-    if persona["behaviour"] == "Price Conscious":
-        journey.insert(2, "Check Discounts")
-    elif persona["behaviour"] == "Quality Focused":
-        journey.insert(2, "Check Product Quality")
-    elif persona["behaviour"] == "Convenience Focused":
-        journey.insert(2, "Check Convenience")
-    else:
-        journey.insert(2, "Explore Advanced Features")
+    """Create a simple synthetic user journey."""
+    journey = [
+        "Open Application",
+        "Search Product",
+        "Compare Prices",
+        "Add to Cart",
+        "Checkout",
+        "Payment",
+    ]
+
+    behaviour_steps = {
+        "Price Conscious": "Check Discounts",
+        "Quality Focused": "Check Product Quality",
+        "Convenience Focused": "Check Convenience",
+        "Technology Focused": "Explore Advanced Features",
+    }
+
+    extra_step = behaviour_steps.get(
+        persona["behaviour"],
+        "Explore Product",
+    )
+    journey.insert(2, extra_step)
+
     return journey
 
+
 def generate_recommendation(persona, psychology, memory):
+    """Generate simple recommendations based on persona preferences."""
     choices = {
         "Technology": ["Smartphone", "Laptop", "Smart Watch"],
         "Shopping": ["Clothing", "Fashion Accessories", "Footwear"],
         "Education": ["Online Courses", "E-books", "Learning Applications"],
         "Finance": ["Budget Planner", "Investment Tools", "Financial Courses"],
-        "Healthcare": ["Fitness Tracker", "Health Monitoring App", "Wellness Products"],
+        "Healthcare": [
+            "Fitness Tracker",
+            "Health Monitoring App",
+            "Wellness Products",
+        ],
     }
+
     recommendations = list(choices.get(persona["interest"], []))
+
     if persona["budget"] == "Low":
         recommendations = recommendations[:2]
     elif persona["budget"] == "Medium":
         recommendations = recommendations[:3]
+
     if psychology["price_sensitivity"].lower() == "high":
-        recommendations = ["Affordable " + item for item in recommendations]
-    preferred = memory.get("preferred_category", "").strip()
-    if preferred:
-        recommendations.insert(0, preferred + " Products")
+        recommendations = [
+            f"Affordable {item}" for item in recommendations
+        ]
+
+    preferred_category = memory.get("preferred_category", "").strip()
+
+    if preferred_category:
+        recommendations.insert(0, f"{preferred_category} Products")
+
     return list(dict.fromkeys(recommendations))
 
+
 def run_simulation(persona, question, features, memory):
+    """Run all simulations for one persona."""
     psychology = generate_psychology()
     interview = simulate_interview(persona, question)
     testing = simulate_product_testing(persona, features)
     journey = simulate_journey(persona)
-    recommendations = generate_recommendation(persona, psychology, memory)
-    return {"persona": persona, "psychology": psychology, "interview": interview,
-            "testing": testing, "journey": journey, "recommendations": recommendations}
+    recommendations = generate_recommendation(
+        persona,
+        psychology,
+        memory,
+    )
 
-# -------------------- SESSION STATE --------------------
+    return {
+        "persona": persona,
+        "psychology": psychology,
+        "interview": interview,
+        "testing": testing,
+        "journey": journey,
+        "recommendations": recommendations,
+    }
+
+
+# ---------------------------------------------------------------------
+# SESSION STATE
+# ---------------------------------------------------------------------
+
 if "runs" not in st.session_state:
     st.session_state.runs = []
+
 if "persona" not in st.session_state:
     st.session_state.persona = None
 
-# -------------------- SIDEBAR --------------------
-st.sidebar.title("🧪 Synthetic User Lab")
-page = st.sidebar.radio("Navigation", ["Dashboard", "Generate Personas", "Run Product Experiment", "Analytics", "About"])
-st.sidebar.caption("Simulate user profiles, preferences and product interactions.")
+if "personas" not in st.session_state:
+    st.session_state.personas = []
 
-# -------------------- DASHBOARD --------------------
+
+# ---------------------------------------------------------------------
+# SIDEBAR NAVIGATION
+# ---------------------------------------------------------------------
+
+st.sidebar.title("🧪 Synthetic User Lab")
+
+page = st.sidebar.radio(
+    "Navigation",
+    [
+        "Dashboard",
+        "Generate Personas",
+        "Behavior Mapping",
+        "Psychology Profile",
+        "User Memory",
+        "Real User Validation",
+        "Run Product Experiment",
+        "Analytics",
+        "About",
+    ],
+)
+
+st.sidebar.caption(
+    "Simulate user profiles, preferences and product interactions."
+)
+
+
+# ---------------------------------------------------------------------
+# DASHBOARD
+# ---------------------------------------------------------------------
+
 if page == "Dashboard":
     st.title("🧪 Synthetic User Generation")
-    st.write("Generate synthetic personas and simulate interviews, feature feedback, journeys and personalized recommendations.")
-    a, b, c = st.columns(3)
-    a.metric("Experiments in this session", len(st.session_state.runs))
-    c.metric("Features in test library", len(FEATURES))
-    b.metric("Personas generated", sum(len(r.get("personas", [])) for r in st.session_state.runs))
+    st.write(
+        "Generate synthetic personas and simulate interviews, "
+        "feature feedback, journeys and personalized recommendations."
+    )
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "Experiments in this session",
+        len(st.session_state.runs),
+    )
+    col2.metric(
+        "Personas generated",
+        len(st.session_state.personas),
+    )
+    col3.metric(
+        "Features in test library",
+        len(FEATURES),
+    )
+
     st.subheader("Quick start")
-    st.markdown("1. **Generate Personas** to create synthetic profiles.\n2. **Run Product Experiment** to simulate interview responses and feature ratings.\n3. **Analytics** to inspect feature ratings and experiment history.")
-    st.info("All users and ratings are simulated. They are not real customer data or validated market research.")
+    st.markdown(
+        """
+        1. Generate Personas to create synthetic profiles.
+        2. Run Product Experiment to simulate interview responses
+           and feature ratings.
+        3. Analytics to inspect feature ratings and experiment history.
+        """
+    )
+
+    st.info(
+        "All users and ratings are simulated. They are not real customer "
+        "data or validated market research."
+    )
+
     if st.session_state.runs:
         st.subheader("Recent runs")
-        rows = []
-        for r in st.session_state.runs[-5:][::-1]:
-            rows.append({"Time": r["time"], "Experiment": r["name"], "Personas": len(r["personas"])})
-        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+        recent_rows = []
 
-# -------------------- PERSONAS --------------------
+        for run in st.session_state.runs[-5:][::-1]:
+            recent_rows.append(
+                {
+                    "Time": run["time"],
+                    "Experiment": run["name"],
+                    "Personas": len(run["personas"]),
+                }
+            )
+
+        st.dataframe(
+            recent_rows,
+            use_container_width=True,
+            hide_index=True,
+        )
+
+
+# ---------------------------------------------------------------------
+# GENERATE PERSONAS
+# ---------------------------------------------------------------------
+
 elif page == "Generate Personas":
     st.title("👥 Persona Generator")
-    count = st.slider("Number of personas", 1, 100, 5)
-    if st.button("Generate personas", type="primary"):
-        st.session_state.personas = generate_multiple_personas(count)
-    personas = st.session_state.get("personas", [])
-    if personas:
-        df = pd.DataFrame(personas)
-        st.dataframe(df, use_container_width=True, hide_index=True)
-        st.download_button("Download personas CSV", df.to_csv(index=False), "personas.csv", "text/csv")
-        st.download_button("Download personas JSON", json.dumps(personas, indent=2), "personas.json", "application/json")
-        st.subheader("Persona distribution")
-        col1, col2 = st.columns(2)
-        with col1:
-            st.plotly_chart(px.histogram(df, x="occupation", title="Occupations"), use_container_width=True)
-        with col2:
-            st.plotly_chart(px.histogram(df, x="interest", title="Interests"), use_container_width=True)
+    st.caption("Generate and explore synthetic users.")
 
-# -------------------- EXPERIMENT --------------------
+    count = st.slider("Number of personas", 1, 100, 5)
+
+    if st.button("✨ Generate Personas", type="primary"):
+        st.session_state.personas = generate_multiple_personas(count)
+        # Clear mapping results from the previous generated batch.
+        st.session_state.pop("behavior_mapping_results", None)
+
+    personas = st.session_state.get("personas", [])
+
+    if personas:
+        st.caption(f"{len(personas)} personas generated")
+
+        columns_per_row = 3
+
+        for start in range(0, len(personas), columns_per_row):
+            columns = st.columns(columns_per_row)
+            row_personas = personas[start:start + columns_per_row]
+
+            for card_index, (column, persona) in enumerate(
+                zip(columns, row_personas),
+                start=start,
+            ):
+                with column:
+                    with st.container(
+                        border=True,
+                        key=f"persona-card-{card_index}",
+                    ):
+                        st.markdown(f"**{persona.get('name', 'Persona')}**")
+
+                        for attribute, value in persona.items():
+                            if attribute != "name":
+                                label = attribute.replace("_", " ").title()
+                                st.write(f"{label}: {value}")
+
+        with st.expander("📥 Download persona data"):
+            st.download_button(
+                "Download personas CSV",
+                records_to_csv(personas),
+                "personas.csv",
+                "text/csv",
+            )
+
+            st.download_button(
+                "Download personas JSON",
+                json.dumps(personas, indent=2),
+                "personas.json",
+                "application/json",
+            )
+
+        st.subheader("📊 Persona Distribution")
+        chart_col1, chart_col2 = st.columns(2)
+
+        with chart_col1:
+            occupation_counts = count_field(personas, "occupation")
+            st.plotly_chart(
+                go.Figure(data=[go.Bar(x=list(occupation_counts), y=list(occupation_counts.values()))])
+                .update_layout(title="Occupations", xaxis_title="Occupation", yaxis_title="Count"),
+                use_container_width=True,
+            )
+
+        with chart_col2:
+            interest_counts = count_field(personas, "interest")
+            st.plotly_chart(
+                go.Figure(data=[go.Bar(x=list(interest_counts), y=list(interest_counts.values()))])
+                .update_layout(title="Interests", xaxis_title="Interest", yaxis_title="Count"),
+                use_container_width=True,
+            )
+    else:
+        st.info(
+            "Choose how many personas to generate, then click the button."
+        )
+
+
+# ---------------------------------------------------------------------
+# BEHAVIOR MAPPING
+# ---------------------------------------------------------------------
+
+elif page == "Behavior Mapping":
+    st.title("🧭 Behavior Mapping")
+    st.caption(
+        "Choose a persona generated earlier. Map behavior to reveal the "
+        "remaining details for that same persona."
+    )
+
+    personas_data = st.session_state.get("personas", [])
+    persona_options = personas_data or []
+
+    if not persona_options:
+        st.info("Generate personas first, then return here.")
+    else:
+        selected_index = st.selectbox(
+            "Choose a persona",
+            range(len(persona_options)),
+            format_func=lambda index: (
+                f"{persona_options[index].get('name', f'Persona {index + 1}')} — "
+                f"{persona_options[index].get('occupation', 'Occupation not specified')}"
+            ),
+            key="behavior_persona_choice",
+        )
+
+        selected_persona = dict(persona_options[selected_index])
+        basic_fields = ("name", "age", "occupation", "interest")
+
+        st.subheader("Selected Persona")
+        with st.container(border=True):
+            for attribute in basic_fields:
+                if attribute in selected_persona:
+                    label = attribute.replace("_", " ").title()
+                    st.write(f"**{label}:** {selected_persona[attribute]}")
+
+        mapping_results = st.session_state.setdefault("behavior_mapping_results", {})
+
+        if st.button("🧭 Map Behavior", type="primary"):
+            mapping_results[selected_index] = generate_behaviour(dict(selected_persona))
+
+        mapped_persona = mapping_results.get(selected_index)
+        if mapped_persona:
+            st.subheader("Behavior Mapping Results")
+            st.caption("Remaining details for this selected persona")
+            with st.container(border=True):
+                for attribute, value in mapped_persona.items():
+                    if attribute not in basic_fields:
+                        label = attribute.replace("_", " ").title()
+                        st.write(f"**{label}:** {value}")
+        else:
+            st.info("Click **Map Behavior** to reveal this persona's remaining details.")
+
+
+# PSYCHOLOGY PROFILE
+# ---------------------------------------------------------------------
+
+elif page == "Psychology Profile":
+    st.title("🧠 Psychology Profile")
+
+    personas_data = st.session_state.get("personas", [])
+
+    persona_options = personas_data or []
+
+    if not persona_options:
+        st.info("Generate personas first, then return here.")
+    else:
+        selected_index = st.selectbox(
+            "Choose a persona",
+            range(len(persona_options)),
+            format_func=lambda index: (
+                f"{persona_options[index].get('name', f'Persona {index + 1}')} — "
+                f"{persona_options[index].get('occupation', 'Occupation not specified')}"
+            ),
+            key="psychology_persona_choice",
+        )
+
+        if st.button("Generate Psychology Profile", type="primary"):
+            profile = generate_psychology_profile(
+                dict(persona_options[selected_index])
+            )
+            st.session_state.persona = profile
+            st.success("Psychology profile generated!")
+            st.json(profile)
+
+
+# ---------------------------------------------------------------------
+# USER MEMORY
+# ---------------------------------------------------------------------
+
+elif page == "User Memory":
+    st.title("🧠 User Memory")
+
+    if "user_memory" not in st.session_state:
+        st.session_state.user_memory = UserMemory()
+
+    personas_data = st.session_state.get("personas", [])
+
+    persona_options = personas_data or []
+
+    if not persona_options:
+        st.info(
+            "Generate personas first, then return here to save their memories."
+        )
+    else:
+        selected_index = st.selectbox(
+            "Choose a persona",
+            range(len(persona_options)),
+            format_func=lambda index: (
+                f"{persona_options[index].get('name', f'Persona {index + 1}')} — "
+                f"{persona_options[index].get('occupation', 'Occupation not specified')}"
+            ),
+            key="memory_persona_choice",
+        )
+
+        selected_persona = dict(persona_options[selected_index])
+
+        st.subheader("Selected User Details")
+        st.json(selected_persona)
+
+        with st.form("user_memory_form"):
+            question_choice = st.selectbox(
+                "Choose a question",
+                [
+                    "What product category does this user prefer?",
+                    "What is this user's budget?",
+                    "Which product features matter most to this user?",
+                    "What problem does this user want to solve?",
+                    "What did this user like or dislike?",
+                    "Custom question...",
+                ],
+            )
+
+            if question_choice == "Custom question...":
+                question = st.text_input("Enter your question")
+            else:
+                question = question_choice
+
+            answer = st.text_area(
+                "Answer",
+                placeholder="Enter this user's answer or preference...",
+            )
+
+            submitted = st.form_submit_button("Save Memory")
+
+        if submitted:
+            if question.strip() and answer.strip():
+                st.session_state.user_memory.add_memory(
+                    question.strip(),
+                    answer.strip(),
+                    selected_persona,
+                )
+                st.success("Memory saved for this user.")
+            else:
+                st.warning("Enter both the question and answer.")
+
+        st.subheader("Saved Memories")
+
+        memories = st.session_state.user_memory.show_memory()
+
+        if memories:
+            for index, memory in enumerate(memories, start=1):
+                memory_name = memory["persona"].get("name", "User")
+
+                with st.expander(f"Memory {index}: {memory_name}"):
+                    st.write("User details")
+                    st.json(memory["persona"])
+                    st.write("Question:", memory["question"])
+                    st.write("Answer:", memory["answer"])
+        else:
+            st.info("No memories saved yet.")
+
+
+# ---------------------------------------------------------------------
+# REAL USER VALIDATION
+# ---------------------------------------------------------------------
+
+elif page == "Real User Validation":
+    render_real_user_validation()
+
+
+# ---------------------------------------------------------------------
+# RUN PRODUCT EXPERIMENT
+# ---------------------------------------------------------------------
+
 elif page == "Run Product Experiment":
     st.title("🔬 Run a Product Experiment")
+    st.caption(
+        "Experiments reuse synthetic users and apply any saved memories for each user."
+    )
+
     with st.form("experiment_form"):
-        experiment_name = st.text_input("Experiment name", "Shopping App Feature Test")
-        question = st.text_input("Interview question", "What do you expect from this shopping app?")
+        experiment_name = st.text_input(
+            "Experiment name",
+            "Shopping App Feature Test",
+        )
+
+        question = st.text_input(
+            "Interview question",
+            "What do you expect from this shopping app?",
+        )
+
         count = st.slider("Number of simulated users", 1, 50, 5)
-        selected_features = st.multiselect("Features to test", FEATURES, default=FEATURES[:3])
-        preferred_category = st.text_input("Memory: preferred category (optional)", "Electronics")
-        memory_budget = st.text_input("Memory: budget / spending limit (optional)", "")
-        submitted = st.form_submit_button("Run experiment", type="primary")
+
+        selected_features = st.multiselect(
+            "Features to test",
+            FEATURES,
+            default=FEATURES[:3],
+        )
+
+        submitted = st.form_submit_button(
+            "Run experiment",
+            type="primary",
+        )
+
     if submitted:
         if not selected_features:
             st.warning("Select at least one feature to test.")
         else:
-            personas = generate_multiple_personas(count)
-            memory = {"preferred_category": preferred_category, "budget": memory_budget}
-            outputs = [run_simulation(p, question, selected_features, memory) for p in personas]
-            test_rows = [row for out in outputs for row in out["testing"]]
+            # UserMemory loads saved records from its persistent storage file.
+            if "user_memory" not in st.session_state:
+                st.session_state.user_memory = UserMemory()
+            memory_store = st.session_state.user_memory
+            saved_records = memory_store.show_memory()
+
+            # Prefer personas with saved memories, then reuse the current
+            # generated batch. De-duplicate by the full persona profile.
+            persona_pool = []
+            seen_personas = set()
+
+            for saved_record in saved_records:
+                saved_persona = saved_record.get("persona")
+                if isinstance(saved_persona, dict):
+                    persona_key = json.dumps(
+                        saved_persona, sort_keys=True, ensure_ascii=False
+                    )
+                    if persona_key not in seen_personas:
+                        seen_personas.add(persona_key)
+                        persona_pool.append(dict(saved_persona))
+
+            for existing_persona in st.session_state.get("personas", []):
+                if isinstance(existing_persona, dict):
+                    persona_key = json.dumps(
+                        existing_persona, sort_keys=True, ensure_ascii=False
+                    )
+                    if persona_key not in seen_personas:
+                        seen_personas.add(persona_key)
+                        persona_pool.append(dict(existing_persona))
+
+            # Create and retain additional personas only if the requested
+            # experiment size is larger than the available reusable pool.
+            while len(persona_pool) < count:
+                new_persona = generate_persona()
+                persona_key = json.dumps(
+                    new_persona, sort_keys=True, ensure_ascii=False
+                )
+                if persona_key not in seen_personas:
+                    seen_personas.add(persona_key)
+                    persona_pool.append(new_persona)
+
+            personas = persona_pool[:count]
+            st.session_state.personas = persona_pool
+
+            outputs = []
+            for persona in personas:
+                if hasattr(memory_store, "get_memories"):
+                    saved_memories = memory_store.get_memories(persona)
+                else:
+                    saved_memories = [
+                        item for item in saved_records
+                        if item.get("persona") == persona
+                    ]
+
+                # Apply saved category/budget answers when recognizable.
+                memory = {
+                    "preferred_category": "",
+                    "budget": "",
+                    "saved_memories": saved_memories,
+                }
+                for saved_memory in saved_memories:
+                    saved_question = str(saved_memory.get("question", "")).lower()
+                    saved_answer = str(saved_memory.get("answer", "")).strip()
+                    answer_lower = saved_answer.lower()
+
+                    if "categor" in saved_question and saved_answer:
+                        memory["preferred_category"] = saved_answer
+                    if "budget" in saved_question or "spending limit" in saved_question:
+                        memory["budget"] = saved_answer
+
+                experiment_persona = dict(persona)
+                budget_text = memory["budget"].lower()
+                if budget_text:
+                    if any(word in budget_text for word in ("low", "limited", "tight", "affordable")):
+                        experiment_persona["budget"] = "Low"
+                    elif "medium" in budget_text or "moderate" in budget_text:
+                        experiment_persona["budget"] = "Medium"
+                    elif any(word in budget_text for word in ("high", "premium", "no limit")):
+                        experiment_persona["budget"] = "High"
+
+                output = run_simulation(
+                    experiment_persona,
+                    question,
+                    selected_features,
+                    memory,
+                )
+                output["saved_memories"] = saved_memories
+                outputs.append(output)
+
+            test_rows = [
+                row
+                for output in outputs
+                for row in output["testing"]
+            ]
+
             record = {
-                "name": experiment_name, "time": datetime.now().strftime("%Y-%m-%d %H:%M"),
-                "personas": personas, "outputs": outputs, "testing": test_rows,
-                "features": selected_features, "question": question, "memory": memory,
+                "name": experiment_name,
+                "time": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                "personas": personas,
+                "outputs": outputs,
+                "testing": test_rows,
+                "features": selected_features,
+                "question": question,
+                "memory": {
+                    "memory_records_used": sum(
+                        len(output.get("saved_memories", [])) for output in outputs
+                    )
+                },
             }
+
             st.session_state.runs.append(record)
             st.session_state.latest = record
-            st.success(f"Experiment completed for {count} simulated users.")
+
+            st.success(
+                f"Experiment completed for {count} simulated users. "
+                f"Saved memories used: {record['memory']['memory_records_used']}."
+            )
+
     record = st.session_state.get("latest")
+
     if record:
         st.subheader(f"Results: {record['name']}")
-        df_test = pd.DataFrame(record["testing"])
-        st.dataframe(df_test, use_container_width=True, hide_index=True)
-        avg = df_test.groupby("feature", as_index=False)["rating"].mean().sort_values("rating", ascending=False)
-        st.plotly_chart(px.bar(avg, x="feature", y="rating", title="Average feature rating", range_y=[0, 5]), use_container_width=True)
-        with st.expander("Individual simulated profiles and responses"):
-            for out in record["outputs"]:
-                st.markdown(f"**{out['persona']['name']}** · {out['persona']['occupation']} · {out['persona']['behaviour']}")
-                st.json(out["persona"])
-                st.write("**Interview response:**", out["interview"]["answer"])
-                st.write("**Psychology:**", out["psychology"])
-                st.write("**Recommendations:**", ", ".join(out["recommendations"]))
-                st.write("**Journey:**", " → ".join(out["journey"]))
-        st.download_button("Download experiment results CSV", df_test.to_csv(index=False), "experiment_feedback.csv", "text/csv")
-        st.download_button("Download experiment JSON", json.dumps(record, indent=2), "experiment.json", "application/json")
 
-# -------------------- ANALYTICS --------------------
+        test_rows = record["testing"]
+        st.dataframe(test_rows, use_container_width=True, hide_index=True)
+        average_rows = average_ratings(test_rows)
+        st.plotly_chart(
+            plot_bar(average_rows, "feature", "rating", "Average feature rating", [0, 5]),
+            use_container_width=True,
+        )
+
+        with st.expander("Individual simulated profiles and responses"):
+            for output in record["outputs"]:
+                persona = output["persona"]
+
+                st.markdown(
+                    f"**{persona['name']}** · "
+                    f"{persona['occupation']} · "
+                    f"{persona['behaviour']}"
+                )
+
+                st.json(persona)
+                st.write(
+                    "Interview response:",
+                    output["interview"]["answer"],
+                )
+                st.write("Psychology:", output["psychology"])
+                st.write(
+                    "Recommendations:",
+                    ", ".join(output["recommendations"]),
+                )
+                st.write(
+                    "Journey:",
+                    " → ".join(output["journey"]),
+                )
+                remembered = output.get("saved_memories", [])
+                if remembered:
+                    with st.expander(f"Saved memories used ({len(remembered)})"):
+                        for saved_memory in remembered:
+                            st.write(
+                                f"**{saved_memory.get('question', 'Memory')}** — "
+                                f"{saved_memory.get('answer', '')}"
+                            )
+
+        st.download_button(
+            "Download experiment results CSV",
+            records_to_csv(test_rows),
+            "experiment_feedback.csv",
+            "text/csv",
+        )
+
+        st.download_button(
+            "Download experiment JSON",
+            json.dumps(record, indent=2),
+            "experiment.json",
+            "application/json",
+        )
+
+
+# ---------------------------------------------------------------------
+# ANALYTICS
+# ---------------------------------------------------------------------
+
 elif page == "Analytics":
     st.title("📊 Experiment Analytics")
+
     if not st.session_state.runs:
         st.info("Run an experiment first to populate analytics.")
     else:
-        all_rows = [row for run in st.session_state.runs for row in run.get("testing", [])]
-        df = pd.DataFrame(all_rows)
-        st.metric("Total simulated ratings", len(df))
-        avg = df.groupby("feature", as_index=False)["rating"].mean().sort_values("rating", ascending=False)
-        st.plotly_chart(px.bar(avg, x="feature", y="rating", title="Average rating by feature", range_y=[0, 5]), use_container_width=True)
-        st.plotly_chart(px.box(df, x="feature", y="rating", title="Rating spread by feature"), use_container_width=True)
-        st.dataframe(df, use_container_width=True, hide_index=True)
-        st.download_button("Download all feedback CSV", df.to_csv(index=False), "all_experiment_feedback.csv", "text/csv")
-        history = [{"Experiment": r["name"], "Time": r["time"], "Users": len(r["personas"])} for r in st.session_state.runs]
+        all_rows = [
+            row
+            for run in st.session_state.runs
+            for row in run.get("testing", [])
+        ]
+
+        feedback_rows = all_rows
+        st.metric("Total simulated ratings", len(feedback_rows))
+        average_rows = average_ratings(feedback_rows)
+        st.plotly_chart(
+            plot_bar(average_rows, "feature", "rating", "Average rating by feature", [0, 5]),
+            use_container_width=True,
+        )
+
+        box_figure = go.Figure()
+        grouped_ratings = defaultdict(list)
+        for item in feedback_rows:
+            grouped_ratings[item.get("feature", "Unknown")].append(item.get("rating"))
+        for feature, values in grouped_ratings.items():
+            box_figure.add_trace(go.Box(y=values, name=feature, boxpoints="outliers"))
+        box_figure.update_layout(title="Rating spread by feature", xaxis_title="Feature", yaxis_title="Rating")
+        st.plotly_chart(box_figure, use_container_width=True)
+        st.dataframe(feedback_rows, use_container_width=True, hide_index=True)
+
+        st.download_button(
+            "Download all feedback CSV",
+            records_to_csv(feedback_rows),
+            "all_experiment_feedback.csv",
+            "text/csv",
+        )
+
+        history = [
+            {
+                "Experiment": run["name"],
+                "Time": run["time"],
+                "Users": len(run["personas"]),
+            }
+            for run in st.session_state.runs
+        ]
+
         st.subheader("Experiment history")
-        st.dataframe(pd.DataFrame(history), use_container_width=True, hide_index=True)
+
+        st.dataframe(
+            history,
+            use_container_width=True,
+            hide_index=True,
+        )
+
         if st.button("Clear session experiment history"):
             st.session_state.runs = []
             st.session_state.pop("latest", None)
             st.rerun()
 
-# -------------------- ABOUT --------------------
+
+# ---------------------------------------------------------------------
+# ABOUT
+# ---------------------------------------------------------------------
+
 elif page == "About":
     st.title("ℹ️ About this project")
-    st.markdown("""
-### Purpose
-A prototype for generating synthetic user personas and simulating product research.
 
-### Existing notebook modules incorporated
-- Persona generation (occupation, age, gender, interest and budget)
-- Behaviour and psychology traits
-- Interview response simulation
-- Feature rating simulation
-- User memory / preferred category
-- Personalized recommendations
-- Simulated customer journey
-- Multi-persona generation
-- Experiment aggregation and charts
+    st.markdown(
+        """
+        ### Purpose
 
-### Important limitation
-This prototype uses rule-based Python logic and random synthetic profiles/ratings. It **does not connect to an LLM API** yet, despite the notebook's introductory LLM section. Outputs should be treated as demonstrations, not real user insights.
-""")
+        A prototype for generating synthetic user personas and simulating
+        product research.
+
+        ### Existing notebook modules incorporated
+
+        - Persona generation (occupation, age, gender, interest and budget)
+        - Behaviour and psychology traits
+        - Interview response simulation
+        - Feature rating simulation
+        - User memory / preferred category
+        - Personalized recommendations
+        - Simulated customer journey
+        - Multi-persona generation
+        - Experiment aggregation and charts
+
+        ### Important limitation
+
+        This prototype uses rule-based Python logic and random synthetic
+        profiles/ratings. It does not connect to an LLM API yet,
+        despite the notebook's introductory LLM section. Outputs should
+        be treated as demonstrations, not real user insights.
+        """
+    )

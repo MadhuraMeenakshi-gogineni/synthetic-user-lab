@@ -1,11 +1,12 @@
 class UserMemory:
-    """Store and retrieve a user's previous questions and answers."""
+    """Store questions and answers linked to a specific persona."""
 
     def __init__(self):
         self.memory = []
 
-    def add_memory(self, question, answer):
+    def add_memory(self, question, answer, persona):
         self.memory.append({
+            "persona": dict(persona),
             "question": question,
             "answer": answer,
         })
