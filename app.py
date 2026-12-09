@@ -817,15 +817,42 @@ elif page == "Run Product Experiment":
     )
 
     with st.form("experiment_form"):
-        experiment_name = st.text_input(
-            "Experiment name",
+        experiment_name_options = [
             "Shopping App Feature Test",
+            "E-commerce Checkout Usability",
+            "Product Recommendation Test",
+            "Discount and Pricing Preferences",
+            "Mobile Shopping Experience",
+            "Custom experiment name...",
+        ]
+        experiment_name_choice = st.selectbox(
+            "Experiment name",
+            experiment_name_options,
+            index=0,
         )
+        if experiment_name_choice == "Custom experiment name...":
+            experiment_name = st.text_input("Enter a custom experiment name")
+        else:
+            experiment_name = experiment_name_choice
 
-        question = st.text_input(
-            "Interview question",
+        interview_question_options = [
             "What do you expect from this shopping app?",
+            "Which features would make you more likely to complete a purchase?",
+            "What would make the checkout process easier for you?",
+            "How important are discounts and free delivery to you?",
+            "What information helps you decide whether to buy a product?",
+            "What would improve your overall shopping experience?",
+            "Custom interview question...",
+        ]
+        question_choice = st.selectbox(
+            "Interview question",
+            interview_question_options,
+            index=0,
         )
+        if question_choice == "Custom interview question...":
+            question = st.text_input("Enter a custom interview question")
+        else:
+            question = question_choice
 
         count = st.slider("Number of simulated users", 1, 50, 5)
 
