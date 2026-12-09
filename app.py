@@ -58,6 +58,34 @@ def plot_bar(rows, x_key, y_key, title, y_range=None):
     return figure
 
 
+
+def render_attribute_boxes(attributes, columns_per_row=3, key_prefix="attribute"):
+    """Render dictionary attributes as individual bordered cards."""
+    if not isinstance(attributes, dict) or not attributes:
+        st.info("No attributes to display.")
+        return
+
+    items = list(attributes.items())
+    for start in range(0, len(items), columns_per_row):
+        row_items = items[start:start + columns_per_row]
+        columns = st.columns(columns_per_row)
+        for index, (column, (attribute, value)) in enumerate(zip(columns, row_items)):
+            label = str(attribute).replace("_", " ").title()
+            if isinstance(value, (dict, list, tuple)):
+                display_value = json.dumps(value, ensure_ascii=False, indent=2)
+            elif value is None:
+                display_value = "—"
+            else:
+                display_value = str(value)
+
+            with column:
+                with st.container(border=True, key=f"{key_prefix}-{start + index}"):
+                    st.caption(label)
+                    st.markdown(f"**{display_value}**")
+
+
+
+
 # ---------------------------------------------------------------------
 # PAGE CONFIGURATION AND STYLES
 # ---------------------------------------------------------------------
@@ -677,7 +705,7 @@ elif page == "Psychology Profile":
             )
             st.session_state.persona = profile
             st.success("Psychology profile generated!")
-            st.json(profile)
+            render_attribute_boxes(profile, key_prefix="psychology-profile")
 
 
 # ---------------------------------------------------------------------
@@ -712,7 +740,7 @@ elif page == "User Memory":
         selected_persona = dict(persona_options[selected_index])
 
         st.subheader("Selected User Details")
-        st.json(selected_persona)
+        render_attribute_boxes(selected_persona, key_prefix="memory-selected-user")
 
         with st.form("user_memory_form"):
             question_choice = st.selectbox(
@@ -760,7 +788,10 @@ elif page == "User Memory":
 
                 with st.expander(f"Memory {index}: {memory_name}"):
                     st.write("User details")
-                    st.json(memory["persona"])
+                    render_attribute_boxes(
+                        memory["persona"],
+                        key_prefix=f"saved-memory-{index}-persona",
+                    )
                     st.write("Question:", memory["question"])
                     st.write("Answer:", memory["answer"])
         else:
@@ -945,7 +976,7 @@ elif page == "Run Product Experiment":
         )
 
         with st.expander("Individual simulated profiles and responses"):
-            for output in record["outputs"]:
+            for output_index, output in enumerate(record["outputs"]):
                 persona = output["persona"]
 
                 st.markdown(
@@ -954,12 +985,19 @@ elif page == "Run Product Experiment":
                     f"{persona['behaviour']}"
                 )
 
-                st.json(persona)
+                render_attribute_boxes(
+                    persona,
+                    key_prefix=f"experiment-persona-{output_index}",
+                )
                 st.write(
                     "Interview response:",
                     output["interview"]["answer"],
                 )
-                st.write("Psychology:", output["psychology"])
+                st.write("Psychology profile")
+                render_attribute_boxes(
+                    output["psychology"],
+                    key_prefix=f"experiment-psychology-{output_index}",
+                )
                 st.write(
                     "Recommendations:",
                     ", ".join(output["recommendations"]),
