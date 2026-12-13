@@ -1,0 +1,13 @@
+{
+    "experiment_id": 102,
+    "product": "Digital E-Commerce Application",
+    "sample_size": 1,
+    "active_user_simulated": "User_652",
+    "user_behavior_type": "Price Conscious",
+    "status": "Completed",
+    "saved_features_evaluated": [
+        "Free Delivery",
+        "Cash on Delivery",
+        "AI Recommendation"
+    ]
+}

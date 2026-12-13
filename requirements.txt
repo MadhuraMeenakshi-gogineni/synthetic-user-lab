@@ -1,3 +1,7 @@
 streamlit
+google-genai
+reportlab
 pandas
+numpy
+matplotlib
 plotly
