@@ -2379,11 +2379,11 @@ elif page == "About":
         - Feature rating simulation
         - User memory / preferred category
         - Personalized recommendations
-        - Simulated customer journey
+       
         - Multi-persona generation
         - Multi-agent research orchestration
         - Text feedback generation and sentiment analysis
-        - Persona-sensitive user journey simulation
+       
         - Personalised recommendations using saved memory
         - Gemini-powered synthetic interviews, persona generation, memory and insights
         - Experiment comparison, analytics and PDF/CSV/JSON exports

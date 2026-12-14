@@ -1,6 +1,6 @@
-
-# API keys and credentials
+﻿# Secrets and credentials
 .streamlit/secrets.toml
+synthetic_user.streamlit/secrets.toml
 .env
 .env.*
 
@@ -14,9 +14,30 @@ venv/
 .venv/
 env/
 
+# Local databases and experiment data
+*.db
+*.sqlite
+*.sqlite3
+experiment.json
+
+# Generated reports
+*.pdf
+
+# Old application versions and backups
+app12.py
+app2.py
+app_ai.py
+app_1_backup.py
+app_backup.py
+app_backup_2.py
+*_backup.py
+
+# Temporary and unrelated files
+*.log
+*.zip
+*.ipynb
+test_gemini.py
+
 # System files
 .DS_Store
 Thumbs.db
-
-# Temporary files
-*.log
