@@ -5,3 +5,5 @@ pandas
 numpy
 matplotlib
 plotly
+Authlib>=1.3.2
+streamlit[auth]>=1.42.0
